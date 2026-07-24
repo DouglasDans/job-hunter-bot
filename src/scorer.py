@@ -77,8 +77,8 @@ def _modality_veto(job: Job, profile: Profile) -> str | None:
     ):
         return "modality dealbreaker in title/location"
 
-    if job.is_remote is False and set(profile.modality) == {"Remoto"}:
-        return "is_remote=False and profile only accepts Remoto"
+    if job.is_remote is False and "Presencial" not in profile.modality:
+        return "is_remote=False and profile does not accept Presencial"
 
     return None
 

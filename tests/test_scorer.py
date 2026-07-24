@@ -161,9 +161,9 @@ def test_is_remote_false_vetoes_when_profile_is_remoto_only():
     assert score_job(job, profile) is None
 
 
-def test_is_remote_false_passes_when_profile_accepts_hibrido():
+def test_is_remote_false_vetoes_even_when_profile_accepts_hibrido():
     job = make_job("React Node.js", title="React Dev", is_remote=False)
-    assert score_job(job, PROFILE) is not None
+    assert score_job(job, PROFILE) is None
 
 
 def test_hybrid_title_bypasses_modality_veto_even_if_remoto_only_profile():
