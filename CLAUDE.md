@@ -255,8 +255,6 @@ nunca influencia o veto, que já aconteceu antes dela ser calculada.
 
 **Haiku primary, Ollama fallback em runtime** — se a chamada ao Anthropic falhar, `FallbackClient` tenta o Ollama. A troca é automática e logada. O `ANTHROPIC_MODEL` é separado do `OLLAMA_MODEL` para evitar enviar modelo errado à API errada.
 
-**Prefill `{` no Anthropic** — quando `response_schema` é fornecido, o `AnthropicClient` usa prefill de assistant com `{` para garantir JSON puro sem markdown wrapper. O `{` é re-prefixado na resposta antes do parse.
-
 **Markdown → blocos Notion** — o LLM gera Markdown em cada campo. O `notifier` converte linha a
 linha: `## heading` → `heading_2`, `- item` → `bulleted_list_item`, `1. item` →
 `numbered_list_item`, `> citação` → `quote`, `---` → divider. Inline, um tokenizer próprio (sem
