@@ -1,10 +1,17 @@
+import logging
 import re
+import time
 
+import httpx
 from notion_client import Client
 
 from .models import EnrichedJob
+from .scorer import signaled_modality
+
+logger = logging.getLogger(__name__)
 
 _MAX_TEXT = 2000
+_RETRY_DELAY_SECONDS = 5
 _MAX_BLOCKS_PER_REQUEST = 100
 
 _SOURCE_MAP = {
@@ -157,10 +164,11 @@ def build_properties(enriched: EnrichedJob) -> dict:
     if job.location:
         props["Localização"] = _rich_text(job.location)
 
-    if job.is_remote is True:
-        props["Modalidade"] = {"select": {"name": "Remoto"}}
-    elif job.is_remote is False:
-        props["Modalidade"] = {"select": {"name": "Presencial"}}
+    modalidade = signaled_modality(job)
+    if modalidade is None and job.is_remote is not None:
+        modalidade = "Remoto" if job.is_remote else "Presencial"
+    if modalidade:
+        props["Modalidade"] = {"select": {"name": modalidade}}
 
     senioridade = enriched.seniority_signal or job.job_level
     if senioridade:
@@ -180,9 +188,21 @@ def build_blocks(enriched: EnrichedJob) -> list[dict]:
     return _text_to_blocks(enriched.body_markdown)
 
 
+def _create_page_with_retry(client: Client, **kwargs) -> dict:
+    # Retry only ConnectError: the request never reached Notion (e.g. a DNS
+    # blip), so retrying cannot create a duplicate page. Timeouts are not retried.
+    try:
+        return client.pages.create(**kwargs)
+    except httpx.ConnectError as e:
+        logger.warning("Notion connection failed (%s); retrying in %ss", e, _RETRY_DELAY_SECONDS)
+        time.sleep(_RETRY_DELAY_SECONDS)
+        return client.pages.create(**kwargs)
+
+
 def push_job(client: Client, database_id: str, enriched: EnrichedJob) -> None:
     blocks = build_blocks(enriched)
-    page = client.pages.create(
+    page = _create_page_with_retry(
+        client,
         parent={"database_id": database_id},
         properties=build_properties(enriched),
         children=blocks[:_MAX_BLOCKS_PER_REQUEST],

@@ -1,4 +1,8 @@
 from datetime import date
+from unittest.mock import patch
+
+import httpx
+import pytest
 
 from src.models import EnrichedJob, Job
 from src.notifier import _parse_inline, _text_to_blocks, build_blocks, build_properties, push_job
@@ -475,3 +479,53 @@ def test_push_job_calls_pages_create():
     assert call["parent"] == {"database_id": "db-id-123"}
     assert "Nome" in call["properties"]
     assert len(call["children"]) > 0
+
+
+def _with_job(**job_updates) -> EnrichedJob:
+    return _BASE_ENRICHED.model_copy(update={"job": _BASE_JOB.model_copy(update=job_updates)})
+
+
+def test_build_properties_modalidade_title_remote_signal_overrides_source_flag():
+    enriched = _with_job(title="Software Engineer | Remoto", is_remote=False)
+    assert build_properties(enriched)["Modalidade"]["select"]["name"] == "Remoto"
+
+
+def test_build_properties_modalidade_hybrid_signal_in_title():
+    enriched = _with_job(title="Desenvolvedor Full Stack (Híbrido - SP)", is_remote=None)
+    assert build_properties(enriched)["Modalidade"]["select"]["name"] == "Híbrido"
+
+
+def test_build_properties_modalidade_hybrid_signal_wins_over_remote_flag():
+    enriched = _with_job(title="Desenvolvedor .NET - Hibrido", is_remote=True)
+    assert build_properties(enriched)["Modalidade"]["select"]["name"] == "Híbrido"
+
+
+def test_build_properties_modalidade_presencial_signal_in_location():
+    enriched = _with_job(location="Curitiba, PR (Presencial)", is_remote=None)
+    assert build_properties(enriched)["Modalidade"]["select"]["name"] == "Presencial"
+
+
+class _FlakyNotionClient(_StubNotionClient):
+    def __init__(self, failures: int):
+        super().__init__()
+        self.failures = failures
+
+    def create(self, **kwargs):
+        if self.failures > 0:
+            self.failures -= 1
+            raise httpx.ConnectError("[Errno -2] Name or service not known")
+        return super().create(**kwargs)
+
+
+def test_push_job_retries_once_on_connection_error():
+    client = _FlakyNotionClient(failures=1)
+    with patch("src.notifier.time.sleep"):
+        push_job(client, "db-id-123", _BASE_ENRICHED)
+    assert len(client.calls) == 1
+
+
+def test_push_job_raises_when_connection_keeps_failing():
+    client = _FlakyNotionClient(failures=2)
+    with patch("src.notifier.time.sleep"), pytest.raises(httpx.ConnectError):
+        push_job(client, "db-id-123", _BASE_ENRICHED)
+    assert client.calls == []

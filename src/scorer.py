@@ -66,6 +66,24 @@ def _dealbreaker_veto(job: Job, profile: Profile) -> str | None:
     return None
 
 
+_HYBRID_SIGNALS = {"híbrido", "hibrido", "hybrid"}
+
+
+def signaled_modality(job: Job) -> str | None:
+    """Modality stated in the job's title or location, or None when it states none.
+
+    Hybrid is checked first: "Remoto/Híbrido" style titles usually mean hybrid.
+    """
+    text = f"{job.title} {job.location}".lower()
+    if any(_contains_term(text, s) for s in _HYBRID_SIGNALS):
+        return "Híbrido"
+    if any(_contains_term(text, s) for s in _REMOTE_SIGNALS - _HYBRID_SIGNALS):
+        return "Remoto"
+    if any(_contains_term(text, s) for s in _MODALITY_TERMS):
+        return "Presencial"
+    return None
+
+
 def _modality_veto(job: Job, profile: Profile) -> str | None:
     title_location = f"{job.title} {job.location}".lower()
     if job.is_remote is True or any(_contains_term(title_location, s) for s in _REMOTE_SIGNALS):
