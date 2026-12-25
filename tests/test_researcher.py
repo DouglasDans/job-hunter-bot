@@ -41,6 +41,27 @@ def test_research_company_includes_title_and_body():
     assert "Employees love the culture" in result
 
 
+def test_research_company_runs_glassdoor_specific_query():
+    mock = _mock_ddgs([])
+    with patch("src.researcher.DDGS", return_value=mock):
+        research_company("Acme Corp")
+    queries = [call.args[0] for call in mock.text.call_args_list]
+    assert any("site:glassdoor.com.br" in q and '"Acme Corp"' in q for q in queries)
+
+
+def test_research_company_keeps_glassdoor_snippets_when_general_results_are_many():
+    general = [{"title": f"Result {i}", "body": f"Content {i}"} for i in range(10)]
+    glassdoor = [{"title": "Acme | Glassdoor", "body": "Nota 4,2 - oportunidades de carreira 3,9"}]
+    mock = _mock_ddgs([])
+    mock.text.side_effect = lambda query, max_results: (
+        glassdoor if "site:glassdoor" in query else general
+    )
+    with patch("src.researcher.DDGS", return_value=mock):
+        result = research_company("Acme Corp")
+    assert "oportunidades de carreira 3,9" in result
+    assert len([s for s in result.split("\n\n") if s]) <= 6
+
+
 def test_research_company_limits_total_snippets():
     many_results = [{"title": f"Result {i}", "body": f"Content {i}"} for i in range(10)]
     mock = _mock_ddgs(many_results)
