@@ -6,7 +6,12 @@ import httpx
 
 from ..models import Job, Profile
 
-_API_URL = "https://employability-portal.gupy.io/api/v1/jobs"
+# Route used by the portal.gupy.io front end itself (not a documented public API);
+# the old employability-portal.gupy.io/api/v1/jobs host started returning 404 in 2026.
+_API_URL = "https://portal.gupy.io/api/job-search/jobs"
+
+# Hybrid is left unknown (None) so the modality veto does not drop it.
+_WORKPLACE_TO_REMOTE = {"remote": True, "on-site": False}
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +42,7 @@ def _row_to_job(item: dict, published_at: datetime | None) -> Job | None:
         source="gupy",
         description=html.unescape(item.get("description") or "").replace("\xa0", " "),
         location=location,
-        is_remote=item.get("isRemoteWork"),
+        is_remote=_WORKPLACE_TO_REMOTE.get(item.get("workplaceType") or ""),
         job_level=None,
         date_posted=published_at.date() if published_at else None,
         salary_min=None,

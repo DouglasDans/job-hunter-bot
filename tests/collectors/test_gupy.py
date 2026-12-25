@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import httpx
 
-from src.collectors.gupy import _row_to_job, collect_gupy_jobs
+from src.collectors.gupy import _API_URL, _row_to_job, collect_gupy_jobs
 from src.models import Profile
 
 
@@ -33,7 +33,7 @@ def make_item(**kwargs) -> dict:
         careerPageName="Acme Corp",
         jobUrl="https://acme.gupy.io/job/1",
         description="Trabalhe com Java&nbsp;e Spring.",
-        isRemoteWork=True,
+        workplaceType="remote",
         city="",
         state="",
         country="Brasil",
@@ -47,7 +47,7 @@ def make_response(items: list[dict]) -> httpx.Response:
     return httpx.Response(
         200,
         json={"data": items, "pagination": {"total": len(items), "limit": 20, "offset": 0}},
-        request=httpx.Request("GET", "https://employability-portal.gupy.io/api/v1/jobs"),
+        request=httpx.Request("GET", _API_URL),
     )
 
 
@@ -63,6 +63,29 @@ def test_row_to_job_maps_all_fields():
     assert job.job_level is None
     assert job.salary_min is None
     assert job.salary_max is None
+
+
+def test_row_to_job_on_site_workplace_is_not_remote():
+    assert _row_to_job(make_item(workplaceType="on-site"), None).is_remote is False
+
+
+def test_row_to_job_hybrid_workplace_has_unknown_modality():
+    assert _row_to_job(make_item(workplaceType="hybrid"), None).is_remote is None
+
+
+def test_row_to_job_missing_workplace_has_unknown_modality():
+    item = make_item()
+    del item["workplaceType"]
+    assert _row_to_job(item, None).is_remote is None
+
+
+def test_collect_gupy_jobs_queries_portal_job_search_endpoint():
+    profile = make_profile(keywords=["java"])
+    with patch("src.collectors.gupy.httpx.get", return_value=make_response([])) as mock_get:
+        collect_gupy_jobs(profile)
+
+    assert mock_get.call_args.args[0] == "https://portal.gupy.io/api/job-search/jobs"
+    assert mock_get.call_args.kwargs["params"]["jobName"] == "java"
 
 
 def test_row_to_job_location_uses_city_state_when_present():
