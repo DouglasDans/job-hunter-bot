@@ -201,7 +201,7 @@ NOTION_VAGAS_DATABASE_ID=605ffabb4d76486c9996b0b33f28d7e2
 # Se ANTHROPIC_API_KEY estiver presente: Haiku primary, Ollama fallback em runtime
 # Se ausente: só Ollama
 ANTHROPIC_API_KEY=
-ANTHROPIC_MODEL=claude-haiku-4-5-20251001
+ANTHROPIC_MODEL=claude-haiku-5-5
 OLLAMA_MODEL=qwen2.5:7b
 OLLAMA_BASE_URL=http://localhost:11434
 ```

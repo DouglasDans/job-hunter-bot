@@ -17,7 +17,7 @@ def create_llm_client() -> LLMClient:
         from .fallback import FallbackClient
 
         anthropic = AnthropicClient(
-            model=os.getenv("ANTHROPIC_MODEL", "claude-haiku-4-5-20251001"),
+            model=os.getenv("ANTHROPIC_MODEL", "claude-haiku-5-5"),
             api_key=anthropic_key,
         )
         return FallbackClient(primary=anthropic, fallback=ollama)

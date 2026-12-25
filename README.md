@@ -64,7 +64,7 @@ cp .env.example .env
 | `NOTION_PROFILE_DATABASE_ID`  | yes      | Perfil database ID                                             |
 | `NOTION_VAGAS_DATABASE_ID`    | yes      | Vagas database ID                                              |
 | `ANTHROPIC_API_KEY`           | no       | if set, Haiku becomes primary LLM; Ollama becomes runtime fallback |
-| `ANTHROPIC_MODEL`             | no       | default `claude-haiku-4-5-20251001`                            |
+| `ANTHROPIC_MODEL`             | no       | default `claude-haiku-5-5`                            |
 | `OLLAMA_MODEL`                | no       | default `qwen2.5:7b`                                            |
 | `OLLAMA_BASE_URL`             | no       | default `http://localhost:11434`                               |
 
