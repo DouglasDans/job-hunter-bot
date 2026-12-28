@@ -177,3 +177,9 @@ def test_collect_jobs_hours_old_filter_does_not_apply_to_non_google_sites():
     with patch("src.collectors.jobspy.scrape_jobs", return_value=df):
         jobs = collect_jobs(profile)
     assert len(jobs) == 1
+
+
+def test_row_to_job_not_remote_flag_becomes_unknown_modality():
+    # jobspy only flags English "remote"/"wfh"; False means "no keyword", not on-site.
+    job = _row_to_job(make_row(is_remote=False))
+    assert job.is_remote is None

@@ -40,7 +40,9 @@ def _row_to_job(row: pd.Series) -> Job | None:
         source=_safe_str(row.get("site")),
         description=_safe_str(row.get("description")),
         location=_safe_str(row.get("location")),
-        is_remote=_safe_bool(row.get("is_remote")),
+        # jobspy sets is_remote only from English keywords ("remote", "wfh"), so
+        # False means "no keyword found", not on-site: keep it unknown.
+        is_remote=True if _safe_bool(row.get("is_remote")) else None,
         job_level=_safe_str(row.get("job_level")) or None,
         date_posted=_safe_date(row.get("date_posted")),
         salary_min=_safe_float(row.get("min_amount")),
