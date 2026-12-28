@@ -152,3 +152,21 @@ def test_blocks_to_text_handles_headings():
 
 def test_blocks_to_text_empty_response():
     assert _blocks_to_text({"results": []}) == ""
+
+
+def test_hybrid_cities_parsed_from_csv():
+    page = _with({"hybrid_cities": {"rich_text": [{"plain_text": "São Paulo, Guarulhos"}]}})
+    assert parse_profile(page).hybrid_cities == ["São Paulo", "Guarulhos"]
+
+
+def test_hybrid_cities_defaults_empty_when_missing():
+    assert parse_profile(_with({})).hybrid_cities == []
+
+
+def test_ai_min_score_parsed():
+    page = _with({"ai_min_score": {"number": 5}})
+    assert parse_profile(page).ai_min_score == 5
+
+
+def test_ai_min_score_defaults_to_zero_when_missing():
+    assert parse_profile(_with({})).ai_min_score == 0

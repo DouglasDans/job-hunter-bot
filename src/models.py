@@ -15,6 +15,10 @@ class Profile(BaseModel):
     hours_old: int = Field(default=24)
     about_me: str = ""
     inhire_tenants: list[str] = Field(default_factory=list)
+    # Cities where a hybrid/on-site job is acceptable; empty disables the location veto.
+    hybrid_cities: list[str] = Field(default_factory=list)
+    # Jobs the LLM scores below this are saved as "Desconsiderado"; 0 disables it.
+    ai_min_score: float = 0.0
 
 
 class Job(BaseModel):

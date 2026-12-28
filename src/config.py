@@ -63,6 +63,8 @@ def parse_profile(page: dict, about_me: str = "") -> Profile:
         hours_old=int(_number(props, "hours_old", 24)),
         about_me=about_me,
         inhire_tenants=_split_csv(_text(props, "inhire_tenants")),
+        hybrid_cities=_split_csv(_text(props, "hybrid_cities")),
+        ai_min_score=_number(props, "ai_min_score", 0.0),
     )
 
 
