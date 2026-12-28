@@ -221,3 +221,37 @@ def test_parse_markdown_output_accepts_comma_decimal():
 def test_parse_markdown_output_rejects_out_of_range_score():
     with pytest.raises(ValueError, match="out of range"):
         parse_markdown_output("match_score: 75" + _BODY, SCORED_JOB)
+
+
+def test_build_system_prompt_has_score_rubric():
+    prompt = build_system_prompt(PROFILE)
+    for anchor in ("9-10", "7-8", "5-6", "3-4", "0-2"):
+        assert anchor in prompt
+
+
+def test_build_system_prompt_missing_info_is_a_question_not_a_penalty():
+    prompt = build_system_prompt(PROFILE)
+    assert "Falta de informação" in prompt
+
+
+def test_build_system_prompt_lists_hybrid_cities():
+    profile = PROFILE.model_copy(update={"hybrid_cities": ["São Paulo", "Guarulhos"]})
+    assert "São Paulo, Guarulhos" in build_system_prompt(profile)
+
+
+def test_build_system_prompt_short_answer_below_min_score():
+    profile = PROFILE.model_copy(update={"ai_min_score": 5})
+    prompt = build_system_prompt(profile)
+    assert "abaixo de 5" in prompt
+    assert "apenas a seção ## Red Flags" in prompt
+
+
+def test_build_system_prompt_without_min_score_has_no_short_answer_rule():
+    assert "apenas a seção ## Red Flags" not in build_system_prompt(PROFILE)
+
+
+def test_parse_markdown_output_accepts_red_flags_only_body():
+    raw = "match_score: 2.0\n\n## Red Flags\n🚩 Presencial em Manaus."
+    result = parse_markdown_output(raw, SCORED_JOB)
+    assert result.match_score == 2.0
+    assert result.body_markdown.startswith("## Red Flags")

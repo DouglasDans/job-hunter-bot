@@ -23,6 +23,27 @@ def build_system_prompt(profile: Profile) -> str:
         f"- Stack principal: {' | '.join(', '.join(g) for g in profile.stack_groups)}",
         f"- Stack bônus: {', '.join(profile.bonus_stack)}",
         f"- Dealbreakers: {', '.join(profile.dealbreakers)}",
+    ]
+    if profile.hybrid_cities:
+        lines.append(
+            f"- Híbrido ou presencial só serve nestas cidades: {', '.join(profile.hybrid_cities)}."
+            " Fora delas, só remoto."
+        )
+    lines += [
+        "",
+        "Como dar o match_score (decida a nota antes de escrever):",
+        "- 9-10: stack principal do candidato, senioridade aceita, modalidade aceita"
+        " e sinais concretos de crescimento (níveis, mentoria, code review).",
+        "- 7-8: bom encaixe com uma lacuna pequena (uma tecnologia a aprender,"
+        " requisito de anos um pouco acima).",
+        "- 5-6: viável, mas com dúvida real (stack secundária, escopo confuso,"
+        " empresa sem sinais de cultura de engenharia).",
+        "- 3-4: encaixe fraco (stack central que o candidato não usa,"
+        " exige bem mais experiência, papel de liderança ou de outra área).",
+        "- 0-2: incompatível (dealbreaker, presencial ou híbrido fora das cidades aceitas,"
+        " estágio, salário declarado abaixo do mínimo do candidato).",
+        "Falta de informação na vaga (plano de carreira, salário, tamanho do time) não"
+        " derruba a nota sozinha: vira pergunta em Perguntas Prováveis ou ponto 🟠.",
         "",
         "Use o perfil detalhado do candidato para personalizar cada campo da análise.",
         "Plano de ação e o que estudar devem ser específicos para este candidato, não genéricos.",
@@ -71,6 +92,13 @@ def build_system_prompt(profile: Profile) -> str:
         " avaliando compatibilidade candidato/vaga.",
         "A primeira linha DEVE ser 'match_score: X.X'. Nenhum texto antes ou depois do bloco.",
     ]
+    if profile.ai_min_score > 0:
+        lines += [
+            "",
+            f"Se o match_score ficar abaixo de {profile.ai_min_score:g}, a vaga será descartada:"
+            " depois da linha match_score escreva apenas a seção ## Red Flags, com 2 a 4"
+            " motivos objetivos, e pare. Não escreva as outras seções.",
+        ]
     return "\n".join(lines)
 
 
