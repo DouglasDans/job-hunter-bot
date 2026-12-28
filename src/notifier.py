@@ -147,7 +147,7 @@ def _text_to_blocks(text: str) -> list[dict]:
     }]
 
 
-def build_properties(enriched: EnrichedJob) -> dict:
+def build_properties(enriched: EnrichedJob, ai_min_score: float = 0.0) -> dict:
     job = enriched.job
     stack = sorted(set(enriched.stack_hits + enriched.bonus_hits))
 
@@ -156,7 +156,13 @@ def build_properties(enriched: EnrichedJob) -> dict:
         "Empresa": _rich_text(job.company),
         "URL": {"url": job.url},
         "Fonte": {"select": {"name": _SOURCE_MAP.get(job.source.lower(), job.source.capitalize())}},
-        "Status": {"select": {"name": "Não Inscrito"}},
+        # Below the profile's minimum the LLM already advised against it: keep the
+        # page (so dedup skips it next week) but out of the triage list.
+        "Status": {
+            "select": {
+                "name": "Desconsiderado" if enriched.match_score < ai_min_score else "Não Inscrito"
+            }
+        },
         "Score": {"number": enriched.match_score},
         "Stack detectada": {"multi_select": [{"name": s} for s in stack]},
     }
@@ -199,12 +205,14 @@ def _create_page_with_retry(client: Client, **kwargs) -> dict:
         return client.pages.create(**kwargs)
 
 
-def push_job(client: Client, database_id: str, enriched: EnrichedJob) -> None:
+def push_job(
+    client: Client, database_id: str, enriched: EnrichedJob, ai_min_score: float = 0.0
+) -> None:
     blocks = build_blocks(enriched)
     page = _create_page_with_retry(
         client,
         parent={"database_id": database_id},
-        properties=build_properties(enriched),
+        properties=build_properties(enriched, ai_min_score),
         children=blocks[:_MAX_BLOCKS_PER_REQUEST],
     )
     remaining = blocks[_MAX_BLOCKS_PER_REQUEST:]

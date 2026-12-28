@@ -50,7 +50,7 @@ def main() -> None:
             print(f"         [ERR] enriquecimento falhou: {e}")
             continue
         try:
-            push_job(client, vagas_db_id, enriched)
+            push_job(client, vagas_db_id, enriched, profile.ai_min_score)
             pushed += 1
             print("         [OK] salvo no Notion")
         except Exception as e:

@@ -529,3 +529,27 @@ def test_push_job_raises_when_connection_keeps_failing():
     with patch("src.notifier.time.sleep"), pytest.raises(httpx.ConnectError):
         push_job(client, "db-id-123", _BASE_ENRICHED)
     assert client.calls == []
+
+
+def test_build_properties_status_desconsiderado_when_llm_score_below_min():
+    enriched = _BASE_ENRICHED.model_copy(update={"match_score": 3.5})
+    props = build_properties(enriched, ai_min_score=5)
+    assert props["Status"]["select"]["name"] == "Desconsiderado"
+
+
+def test_build_properties_status_nao_inscrito_when_llm_score_at_min():
+    enriched = _BASE_ENRICHED.model_copy(update={"match_score": 5.0})
+    props = build_properties(enriched, ai_min_score=5)
+    assert props["Status"]["select"]["name"] == "Não Inscrito"
+
+
+def test_build_properties_min_score_disabled_by_default():
+    enriched = _BASE_ENRICHED.model_copy(update={"match_score": 1.0})
+    assert build_properties(enriched)["Status"]["select"]["name"] == "Não Inscrito"
+
+
+def test_push_job_passes_min_score_to_status():
+    client = _StubNotionClient()
+    enriched = _BASE_ENRICHED.model_copy(update={"match_score": 2.0})
+    push_job(client, "db-id-123", enriched, ai_min_score=5)
+    assert client.calls[0]["properties"]["Status"]["select"]["name"] == "Desconsiderado"
