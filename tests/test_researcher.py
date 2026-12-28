@@ -11,6 +11,10 @@ def _mock_ddgs(results: list[dict]) -> MagicMock:
     return instance
 
 
+def _queries(mock: MagicMock) -> list[str]:
+    return [call.args[0] for call in mock.text.call_args_list]
+
+
 def test_research_company_returns_string():
     mock = _mock_ddgs([{"title": "Acme Reviews", "body": "Great company culture."}])
     with patch("src.researcher.DDGS", return_value=mock):
@@ -45,12 +49,28 @@ def test_research_company_runs_glassdoor_specific_query():
     mock = _mock_ddgs([])
     with patch("src.researcher.DDGS", return_value=mock):
         research_company("Acme Corp")
-    queries = [call.args[0] for call in mock.text.call_args_list]
-    assert any("site:glassdoor.com.br" in q and '"Acme Corp"' in q for q in queries)
+    assert any("site:glassdoor.com.br" in q and '"Acme Corp"' in q for q in _queries(mock))
+
+
+def test_research_company_runs_glassdoor_benefits_query():
+    mock = _mock_ddgs([])
+    with patch("src.researcher.DDGS", return_value=mock):
+        research_company("Acme Corp")
+    assert any("site:glassdoor.com.br" in q and "benefícios" in q for q in _queries(mock))
+
+
+def test_research_company_runs_growth_query():
+    mock = _mock_ddgs([])
+    with patch("src.researcher.DDGS", return_value=mock):
+        research_company("Acme Corp")
+    assert any(
+        "auxílio educação" in q and "plano de carreira" in q and "site:" not in q
+        for q in _queries(mock)
+    )
 
 
 def test_research_company_keeps_glassdoor_snippets_when_general_results_are_many():
-    general = [{"title": f"Result {i}", "body": f"Content {i}"} for i in range(10)]
+    general = [{"title": f"Acme result {i}", "body": f"Content {i}"} for i in range(10)]
     glassdoor = [{"title": "Acme | Glassdoor", "body": "Nota 4,2 - oportunidades de carreira 3,9"}]
     mock = _mock_ddgs([])
     mock.text.side_effect = lambda query, max_results: (
@@ -59,13 +79,68 @@ def test_research_company_keeps_glassdoor_snippets_when_general_results_are_many
     with patch("src.researcher.DDGS", return_value=mock):
         result = research_company("Acme Corp")
     assert "oportunidades de carreira 3,9" in result
-    assert len([s for s in result.split("\n\n") if s]) <= 6
 
 
 def test_research_company_limits_total_snippets():
-    many_results = [{"title": f"Result {i}", "body": f"Content {i}"} for i in range(10)]
-    mock = _mock_ddgs(many_results)
+    many_results = [{"title": f"Big Corp {i}", "body": f"Content {i}"} for i in range(10)]
+    mock = _mock_ddgs([])
+    mock.text.side_effect = lambda query, max_results: many_results[:max_results]
     with patch("src.researcher.DDGS", return_value=mock):
         result = research_company("Big Corp")
-    snippets = [s for s in result.split("\n\n") if s]
-    assert len(snippets) <= 6
+    snippets = [line for line in result.splitlines() if line.startswith("- ")]
+    assert 0 < len(snippets) <= 12
+
+
+def test_research_company_drops_snippets_that_do_not_mention_the_company():
+    results = [
+        {"title": "Incentivar | Glassdoor", "body": "Salários na Incentivar."},
+        {"title": "Como incentivar autonomia no time", "body": "Dicas para líderes."},
+        {"title": "Bolsas de estudo no exterior", "body": "25 melhores bolsas."},
+    ]
+    mock = _mock_ddgs(results)
+    with patch("src.researcher.DDGS", return_value=mock):
+        result = research_company("Incentivar")
+    assert "Salários na Incentivar" in result
+    assert "Bolsas de estudo no exterior" not in result
+
+
+def test_research_company_matches_company_by_first_significant_word():
+    results = [{"title": "Addvisor Consulting | Glassdoor", "body": "15 avaliações."}]
+    mock = _mock_ddgs(results)
+    with patch("src.researcher.DDGS", return_value=mock):
+        result = research_company("Addvisor Group")
+    assert "Addvisor Consulting" in result
+
+
+def test_research_company_deduplicates_repeated_pages():
+    results = [{"title": "Benefícios — Acme | Glassdoor", "body": "Plano de saúde."}]
+    mock = _mock_ddgs(results)
+    with patch("src.researcher.DDGS", return_value=mock):
+        result = research_company("Acme")
+    assert result.count("Benefícios — Acme | Glassdoor") == 1
+
+
+def test_research_company_keeps_other_queries_when_one_fails():
+    def text(query, max_results):
+        if "benefícios" in query and "site:" in query:
+            raise RuntimeError("rate limited")
+        return [{"title": f"Acme {query[:10]}", "body": "Algo sobre a Acme."}]
+
+    mock = _mock_ddgs([])
+    mock.text.side_effect = text
+    with patch("src.researcher.DDGS", return_value=mock):
+        result = research_company("Acme")
+    assert "Algo sobre a Acme" in result
+
+
+def test_research_company_labels_each_section():
+    results = [{"title": "Acme page", "body": "Texto da Acme."}]
+    mock = _mock_ddgs(results)
+    mock.text.side_effect = lambda query, max_results: (
+        [{"title": f"Acme {query}", "body": "Texto da Acme."}]
+    )
+    with patch("src.researcher.DDGS", return_value=mock):
+        result = research_company("Acme")
+    assert "Glassdoor — avaliações:" in result
+    assert "Glassdoor — benefícios:" in result
+    assert "Benefícios, educação e carreira:" in result

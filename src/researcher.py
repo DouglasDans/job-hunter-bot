@@ -1,34 +1,52 @@
 from ddgs import DDGS
 
-_MAX_SNIPPETS = 6
-_MAX_GLASSDOOR_SNIPPETS = 2
+_RESULTS_PER_QUERY = 3
+
+# (section label, query template). Growth signals (education allowance, language
+# courses, career levels) usually surface in Glassdoor benefits pages and news.
+_QUERIES = [
+    ("Glassdoor — avaliações", 'site:glassdoor.com.br "{company}" avaliações'),
+    ("Glassdoor — benefícios", 'site:glassdoor.com.br "{company}" benefícios'),
+    (
+        "Benefícios, educação e carreira",
+        '"{company}" empresa benefícios auxílio educação idiomas plano de carreira',
+    ),
+    ("Cultura e engenharia", '"{company}" empresa cultura engenharia tecnologia trabalhar'),
+]
+
+_GENERIC_WORDS = {"grupo", "group", "banco", "the", "companhia", "cia"}
 
 
-def _general_queries(company_name: str) -> list[str]:
-    return [
-        f'"{company_name}" empresa cultura trabalho avaliação benefícios',
-        f'"{company_name}" company reviews employees culture',
-    ]
+def _company_key(company_name: str) -> str:
+    words = [w for w in company_name.casefold().split() if w not in _GENERIC_WORDS]
+    return words[0] if words else company_name.casefold()
 
 
-def _glassdoor_query(company_name: str) -> str:
-    return f'site:glassdoor.com.br "{company_name}" avaliações'
-
-
-def _search(ddgs: DDGS, query: str, max_results: int) -> list[str]:
-    return [f"[{r['title']}] {r['body']}" for r in ddgs.text(query, max_results=max_results)]
+def _search(ddgs: DDGS, query: str) -> list[dict]:
+    try:
+        return list(ddgs.text(query, max_results=_RESULTS_PER_QUERY))
+    except Exception as e:
+        print(f"[WARN] Company search failed for {query!r}: {e}")
+        return []
 
 
 def research_company(company_name: str) -> str:
+    key = _company_key(company_name)
+    seen_titles: set[str] = set()
+    sections: list[str] = []
     try:
         with DDGS() as ddgs:
-            glassdoor = _search(ddgs, _glassdoor_query(company_name), _MAX_GLASSDOOR_SNIPPETS)
-            general: list[str] = []
-            for query in _general_queries(company_name):
-                general.extend(_search(ddgs, query, max_results=3))
+            for label, template in _QUERIES:
+                lines = []
+                for r in _search(ddgs, template.format(company=company_name)):
+                    title, body = r.get("title", ""), r.get("body", "")
+                    if key not in f"{title} {body}".casefold() or title in seen_titles:
+                        continue
+                    seen_titles.add(title)
+                    lines.append(f"- [{title}] {body}")
+                if lines:
+                    sections.append(f"{label}:\n" + "\n".join(lines))
     except Exception as e:
         print(f"[WARN] Company research failed for '{company_name}': {e}")
         return ""
-    glassdoor = glassdoor[:_MAX_GLASSDOOR_SNIPPETS]
-    general = general[: _MAX_SNIPPETS - len(glassdoor)]
-    return "\n\n".join(glassdoor + general)
+    return "\n\n".join(sections)
