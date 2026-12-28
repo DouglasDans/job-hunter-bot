@@ -78,7 +78,7 @@ O script é uma função pura que roda e morre. Cada execução percorre estas f
 Fase 0: Lê perfil/config da página do Notion
          → Profile(keywords, location, stack_groups, bonus_stack,
                    seniority, modality, dealbreakers, score_threshold,
-                   hours_old, about_me, inhire_tenants)
+                   hours_old, about_me, inhire_tenants, hybrid_cities, ai_min_score)
          → about_me: corpo livre da página de Perfil no Notion (texto corrido)
   ↓
 Fase 1: Coleta vagas via JobSpy + Gupy + InHire
@@ -86,10 +86,10 @@ Fase 1: Coleta vagas via JobSpy + Gupy + InHire
            Jobs (meta-agregador; query em português própria por keyword, já que o scraper
            monta em inglês por padrão; filtro de hours_old é reaplicado client-side só nas
            vagas dessa fonte, pois o Google ignora o filtro nativo quando a query é customizada)
-         → Gupy: API pública sem autenticação, uma chamada por keyword; resultados vêm
-           ordenados por data desc, então o filtro de hours_old para na primeira vaga
-           fora da janela em vez de paginar; falha de rede numa keyword loga WARNING e
-           não derruba as outras fontes
+         → Gupy: rota de busca do próprio portal (portal.gupy.io/api/job-search/jobs),
+           até 5 páginas de 20 por keyword; vaga fora da janela é pulada (não interrompe);
+           para numa página curta ou sem nenhuma vaga recente; falha de rede ou resposta
+           não-JSON numa keyword loga WARNING e não derruba as outras fontes
          → InHire: API pública por tenant (`profile.inhire_tenants`); uma chamada de
            lista por tenant + uma chamada de detalhe por vaga published (a lista não
            traz data nem descrição); falha na lista ou no detalhe de uma vaga loga
@@ -105,13 +105,22 @@ Fase 3: Score por keyword matching (Python puro, sem IA)
            score = 7 × grupos_matched/total_grupos + 3 × bonus_hits/len(bonus_stack)
          → matching word-boundary aware com sinônimos (node.js/nodejs/node, .net/dotnet,
            c#/csharp, etc.) — evita falso positivo tipo "java" casando em "javascript"
-         → dealbreakers: termos de modalidade (presencial/on-site) só vetam via
-           título+localização (nunca a descrição); demais dealbreakers vetam
-           título+descrição, também word-boundary aware
-         → veto de modalidade respeita o perfil: `is_remote=False` só veta se o
-           perfil aceitar só "Remoto"; título/location com remoto/híbrido nunca veta
+         → veto de cargo fora do alvo (estágio, trainee, gerente, coordenador, head,
+           arquiteto), qualquer que seja a senioridade do perfil
          → veto de senioridade por tokens do título (sr, iii, especialista, staff,
-           lead, principal, senior/sênior) quando "Senior" não está no perfil;
+           lead, principal, senior/sênior) quando "Senior" não está no perfil, exceto
+           faixa que inclui nível aceito ("Pleno/Sênior", "Júnior a Sênior"); job_level
+           só veta Senior/Director/Executive ("Mid-Senior level" do LinkedIn é pleno)
+         → veto de modalidade: `is_remote=False` (presencial confirmado pela fonte) veta
+           se o perfil não aceita Presencial; título/location com remoto/híbrido nunca veta
+         → veto de cidade: com `hybrid_cities` preenchido, vaga numa cidade fora da lista
+           é vetada, a menos que declare remoto (flag, título/location ou frase explícita
+           na descrição, ex. "100% remoto")
+         → veto por frase inequívoca de presencial na descrição ("100% presencial",
+           "regime presencial"…), exceto se seguida de flexibilidade/ocasional
+         → dealbreakers: termos de modalidade (presencial/on-site) só vetam via
+           título+localização; demais dealbreakers vetam título+descrição, word-boundary
+           aware
            sinal positivo (Pleno/Junior) anotado em `ScoredJob.seniority_signal`
          → descarta score < profile.score_threshold
          → todo veto é logado em INFO (motivo + título + empresa)
@@ -127,11 +136,16 @@ Fase 5: Enriquecimento via LLM (Haiku primary, Ollama fallback)
            { plano_de_acao, o_que_estudar, sinais_de_cultura, red_flags,
              perguntas_provaveis, resumo_empresa, analise_empresa,
              fit_cultural, match_score }
-         → match_score: 0.0–10.0, uma casa decimal (avaliação de compatibilidade real)
+         → match_score: 0.0–10.0, uma casa decimal, com régua explícita por faixa no prompt
+           (falta de informação vira pergunta, não desconto)
+         → abaixo de `ai_min_score` a IA escreve só "## Red Flags" (economiza tokens)
+         → parser tolera negrito, cerca de código e vírgula decimal; nota fora de 0–10 falha
   ↓
 Fase 6: Push pro Notion DB Vagas
          → propriedades estruturadas + corpo da página em blocos Notion
          → Score no Notion = match_score (não o score de keyword)
+         → match_score < `ai_min_score` → Status "Desconsiderado" (fica no DB para o dedup,
+           sai da triagem); senão "Não Inscrito"
          → corpo parseado de Markdown → blocos Notion tipados
   ↓
 Encerra
@@ -160,11 +174,16 @@ Database com uma única linha (o perfil). Propriedades:
 | score_threshold | Number       | 6.0                                                                  |
 | hours_old       | Number       | 24                                                                   |
 | inhire_tenants  | Text         | "venturus"                                                           |
+| hybrid_cities   | Text         | "São Paulo, Guarulhos, Osasco" (vazio desliga o veto de cidade)      |
+| ai_min_score    | Number       | 5 (0 desliga o Desconsiderado e a resposta curta)                    |
 
 `stack_groups`: grupos separados por `|`, tecnologias dentro do grupo separadas por `,`. Modela um
 candidato multi-stack (ex.: aceita Node **ou** Java **ou** .NET, desde que tenha React). Grupos
 vazios após o parse (`"React | | Node"`) são descartados; se restar zero grupos, `Profile` falha a
 validação (Pydantic `min_length=1`) — config quebrada deve travar, não deixar tudo passar.
+
+Propriedades de texto são lidas juntando todos os pedaços de `rich_text` (o Notion divide um valor
+em vários; ler só o primeiro descartava o resto em silêncio).
 
 `inhire_tenants`: subdomínios InHire separados por `,` (ex.: `"venturus, outra_empresa"`), consultados
 pelo coletor InHire via header `X-Tenant`. Lista vazia (propriedade ausente ou em branco) → coletor
@@ -237,10 +256,26 @@ terminam com caractere não-alfanumérico (`.NET`, `C#`). Sinônimos (`node.js/n
 `.net/dotnet/asp.net`, `c#/csharp`, `react/reactjs`, `next.js/nextjs`, `spring/spring boot`,
 `nest/nestjs`, `llm/llms`) são uma lista pequena e explícita — nada além disso, YAGNI.
 
-**Veto de modalidade não olha a descrição** — vagas remotas frequentemente citam "trabalho
-presencial" na seção de benefícios (auxílio mobilidade híbrido/presencial). Vetar por isso mataria
-vagas boas. O veto de modalidade só olha título + localização + `is_remote`; a descrição nunca é
-usada para decidir modalidade.
+**Descrição só veta modalidade por frase inequívoca** — vagas remotas citam "presencial" em
+benefícios e encontros ("encontros presenciais mensais"), então a palavra solta nunca veta. Só
+frases como "100% presencial", "presencial integral", "regime presencial" vetam, e não quando
+seguidas de flexibilidade ("presencial flexível, 2x na semana" é híbrido). Remoto na descrição
+também só conta por frase explícita ("100% remoto", "fully remote"): "home office 1x por semana"
+não torna a vaga remota.
+
+**`is_remote` do jobspy: só `True` é informação** — o jobspy marca remoto apenas por palavras em
+inglês (remote, wfh), então `False` significa "não achou a palavra", não presencial; o coletor
+converte para `None`. Gupy/InHire informam a modalidade de verdade: `on-site`/`Onsite` → `False`,
+híbrido/ausente → `None`.
+
+**Veto de cidade (`hybrid_cities`)** — o perfil aceita híbrido só na Grande SP ou remoto. Na
+execução de 28/12 a maioria das notas < 5 da IA era presencial/híbrido em outra cidade (Santos,
+Manaus, Goiânia…): o filtro passou a cortar antes de gastar a chamada. Validado numa amostra de
+257 vagas reais contra as notas da IA (scripts de avaliação offline, fora do repo).
+
+**Desconsiderado em vez de não salvar** — vaga com nota da IA abaixo de `ai_min_score` é salva com
+Status "Desconsiderado": continua no DB, então o dedup não a reanalisa na semana seguinte, mas sai
+da lista de triagem.
 
 **`seniority_signal` como campo separado, não sobrescreve `job_level`** — o `job_level` bruto do
 JobSpy (ex. "mid-senior level") é ruído para exibição. `seniority_signal` é uma anotação derivada
@@ -290,10 +325,12 @@ roda a execução perdida no próximo boot se a máquina estiver desligada no ho
 `collectors/jobspy.py` para não ter um padrão solto convivendo com um pacote; a Fase 3 (InHire) usa
 o mesmo pacote, evitando decidir a estrutura de novo a cada fonte nova.
 
-**Gupy via `httpx`, API pública sem chave** — `GET employability-portal.gupy.io/api/v1/jobs?jobName=<termo>`
-não exige autenticação. Resultados vêm ordenados por `publishedDate` desc, então o filtro de
-`hours_old` para de processar a página assim que encontra a primeira vaga fora da janela, sem
-precisar paginar `offset` além da primeira página na maioria dos casos. `careerPageName` é usado
+**Gupy via `httpx`, rota do portal sem chave** — o host antigo
+`employability-portal.gupy.io/api/v1/jobs` passou a responder 404 em dez/2026. O front do
+`portal.gupy.io` (Next.js) busca em `GET portal.gupy.io/api/job-search/jobs?jobName=&limit=&offset=`
+(rota interna, não documentada: pode mudar de novo). Mesmo formato de item, exceto modalidade em
+`workplaceType` (remote/hybrid/on-site). A ordem por data não é contrato: vaga antiga é pulada e a
+paginação para em página curta ou sem vaga recente. `careerPageName` é usado
 como nome da empresa — validado com múltiplas keywords reais, sempre nome real (não slogan de
 marketing). `httpx` virou dependência direta (antes só transitiva via `notion-client`) por ser mais
 explícito que depender de uma lib que não está no `pyproject.toml`.
