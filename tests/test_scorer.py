@@ -235,8 +235,26 @@ def test_senior_job_level_vetoed():
     assert score_job(job, PROFILE) is None
 
 
-def test_mid_senior_job_level_vetoed():
-    job = make_job("React Node.js", job_level="mid-senior level")
+def test_mid_senior_job_level_passes():
+    # LinkedIn's "Mid-Senior level" covers pleno/experienced roles, not only senior.
+    job = make_job(
+        "React Node.js", title="Desenvolvedor Fullstack Pleno", job_level="Mid-Senior level"
+    )
+    assert score_job(job, PROFILE) is not None
+
+
+def test_mid_senior_job_level_with_senior_title_still_vetoed():
+    job = make_job("React Node.js", title="Senior Software Engineer", job_level="Mid-Senior level")
+    assert score_job(job, PROFILE) is None
+
+
+def test_director_job_level_vetoed():
+    job = make_job("React Node.js", job_level="Director")
+    assert score_job(job, PROFILE) is None
+
+
+def test_executive_job_level_vetoed():
+    job = make_job("React Node.js", job_level="Executive")
     assert score_job(job, PROFILE) is None
 
 

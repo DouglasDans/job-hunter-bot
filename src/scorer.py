@@ -106,9 +106,22 @@ def _seniority_veto(job: Job, profile: Profile) -> bool:
         return False
     if _title_tokens(job.title) & _SENIOR_VETO_TOKENS:
         return True
-    if job.job_level and _contains_term(job.job_level.lower(), "senior"):
+    if job.job_level and _is_senior_job_level(job.job_level):
         return True
     return False
+
+
+# LinkedIn levels: Internship, Entry level, Associate, Mid-Senior level, Director,
+# Executive. "Mid-Senior level" covers pleno/experienced roles, so it does not veto;
+# a senior role there is still caught by the title tokens.
+_SENIOR_JOB_LEVELS = {"senior", "director", "executive"}
+
+
+def _is_senior_job_level(job_level: str) -> bool:
+    level = job_level.lower()
+    if "mid-senior" in level:
+        return False
+    return any(_contains_term(level, term) for term in _SENIOR_JOB_LEVELS)
 
 
 def _seniority_signal(job: Job) -> str | None:
