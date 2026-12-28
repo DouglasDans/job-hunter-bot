@@ -1,5 +1,6 @@
 import logging
 import re
+import unicodedata
 
 from .models import Job, Profile, ScoredJob
 
@@ -28,7 +29,26 @@ _OFF_TARGET_ROLE_TOKENS = {
     "estágio", "estagio", "estagiário", "estagiario", "intern", "internship",
     "gerente", "manager", "coordenador", "coordenadora", "coordinator", "head",
     "arquiteto", "arquiteta", "architect",
+    # Trainee programs sit below a Dev II with 1.5 years of formal experience.
+    "trainee",
 }
+
+# Remote stated in the description: only explicit phrases, since "home office 1x
+# por semana" or "remote desktop" do not make a job remote.
+_REMOTE_DESCRIPTION = re.compile(
+    r"100% ?remot|totalmente remot|trabalho remoto|modelo remoto|modalidade:? ?remot"
+    r"|regime remoto|vaga remota|fully remote|remote[- ]first|remote (?:position|role|work)"
+    r"|work remotely|full home ?office|home office integral"
+)
+# On-site stated in the description: only unambiguous phrases, and not when followed
+# by flexibility ("presencial flexível, 2x na semana") or occasional presence.
+_ON_SITE_DESCRIPTION = re.compile(
+    r"(?:100% presencial|presencial integral|integralmente presencial|totalmente presencial"
+    r"|modelo (?:de trabalho)?:? ?presencial|regime presencial|modalidade:? ?presencial"
+    r"|fully on-?site|on-?site only)"
+    r"(?![^.\n]{0,40}(?:flex|\d+ ?(?:x|vezes|dias)|h[ií]brid|ocasion|eventual|visita))"
+)
+_NOT_A_CITY = {"", "brazil", "brasil", "remoto", "remote", "sp", "rj", "anywhere"}
 
 # A title giving a range ("Pleno/Sênior", "Pleno ou Sênior", "Júnior a Sênior")
 # accepts the lower level too, so the senior token in it does not veto.
@@ -95,6 +115,41 @@ def signaled_modality(job: Job) -> str | None:
     if any(_contains_term(text, s) for s in _MODALITY_TERMS):
         return "Presencial"
     return None
+
+
+def _fold(text: str) -> str:
+    return unicodedata.normalize("NFKD", text.lower()).encode("ascii", "ignore").decode().strip()
+
+
+def _job_city(job: Job) -> str | None:
+    city = _fold(job.location.split(",")[0]) if job.location else ""
+    return None if city in _NOT_A_CITY else city
+
+
+def _states_remote(job: Job) -> bool:
+    title_location = f"{job.title} {job.location}".lower()
+    if job.is_remote is True:
+        return True
+    if any(_contains_term(title_location, s) for s in _REMOTE_SIGNALS - _HYBRID_SIGNALS):
+        return True
+    return bool(_REMOTE_DESCRIPTION.search(job.description.lower()))
+
+
+def _location_veto(job: Job, profile: Profile) -> str | None:
+    if not profile.hybrid_cities:
+        return None
+    city = _job_city(job)
+    if city is None or city in {_fold(c) for c in profile.hybrid_cities}:
+        return None
+    if _states_remote(job):
+        return None
+    return f"cidade fora do híbrido: {city}"
+
+
+def _on_site_description_veto(job: Job, profile: Profile) -> bool:
+    if "Presencial" in profile.modality or _states_remote(job):
+        return False
+    return bool(_ON_SITE_DESCRIPTION.search(job.description.lower()))
 
 
 def _modality_veto(job: Job, profile: Profile) -> str | None:
@@ -172,6 +227,15 @@ def score_job(job: Job, profile: Profile) -> ScoredJob | None:
     modality_reason = _modality_veto(job, profile)
     if modality_reason:
         logger.info("Vetada (modalidade: %s): %s @ %s", modality_reason, job.title, job.company)
+        return None
+
+    location_reason = _location_veto(job, profile)
+    if location_reason:
+        logger.info("Vetada (%s): %s @ %s", location_reason, job.title, job.company)
+        return None
+
+    if _on_site_description_veto(job, profile):
+        logger.info("Vetada (presencial na descrição): %s @ %s", job.title, job.company)
         return None
 
     dealbreaker = _dealbreaker_veto(job, profile)

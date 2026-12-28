@@ -37,6 +37,7 @@ def make_job(
 
 # --- stack groups scoring -----------------------------------------------
 
+
 def test_both_groups_matched_scores_seven():
     result = score_job(make_job("We use React and Node.js in our stack."), PROFILE)
     assert result is not None
@@ -112,6 +113,7 @@ def test_csharp_synonym_variants_all_match():
 
 # --- dealbreakers ---------------------------------------------------------
 
+
 def test_generic_dealbreaker_vetoes():
     result = score_job(make_job("We use PHP and React."), PROFILE)
     assert result is None
@@ -146,6 +148,7 @@ def test_modality_dealbreaker_vetoes_via_title():
 
 
 # --- modality veto (unified) ----------------------------------------------
+
 
 def test_is_remote_true_passes():
     job = make_job("React Node.js", title="React Dev", is_remote=True)
@@ -186,6 +189,7 @@ def test_modality_term_in_description_alone_does_not_veto():
 
 
 # --- seniority --------------------------------------------------------------
+
 
 def test_senior_title_vetoed_when_not_in_seniority():
     job = make_job("React Node.js", title="Senior React Developer")
@@ -309,6 +313,7 @@ def test_seniority_signal_none_when_no_token():
 
 # --- score_jobs / below threshold ------------------------------------------
 
+
 def test_below_threshold_returns_none():
     result = score_job(make_job("Pure Go shop, no matching stack."), PROFILE)
     assert result is None
@@ -332,6 +337,7 @@ def test_score_jobs_empty_input():
 
 
 # --- acceptance case: Venturus [1277] --------------------------------------
+
 
 def test_acceptance_venturus_fullstack_dotnet_react_job():
     profile = Profile(
@@ -400,6 +406,118 @@ def test_off_target_role_vetoed_even_when_profile_accepts_senior():
     assert score_job(job, profile) is None
 
 
-def test_trainee_still_passes_when_profile_accepts_junior():
-    job = make_job("React Node.js", title="Desenvolvedor Java Júnior - Trainee")
+_SP = PROFILE.model_copy(
+    update={"hybrid_cities": ["São Paulo", "Guarulhos", "São Bernardo do Campo"]}
+)
+
+
+@pytest.mark.parametrize(
+    "location",
+    ["Santos, SP, BR", "Foz do Iguaçu, Paraná, Brazil", "Manaus, AM, BR", "Rio de Janeiro, Brazil"],
+)
+def test_job_in_city_outside_hybrid_cities_without_remote_signal_vetoed(location):
+    job = make_job("React Node.js", title="Desenvolvedor Pleno", location=location)
+    assert score_job(job, _SP) is None
+
+
+def test_hybrid_title_in_city_outside_hybrid_cities_vetoed():
+    job = make_job(
+        "React Node.js",
+        title="Dev FullStack Pl - Híbrido em Porto Alegre",
+        location="Porto Alegre, RS, BR",
+    )
+    assert score_job(job, _SP) is None
+
+
+@pytest.mark.parametrize(
+    "location", ["São Paulo, São Paulo, Brazil", "Guarulhos, SP, BR", "Sao Bernardo do Campo, SP"]
+)
+def test_job_in_hybrid_city_passes(location):
+    job = make_job("React Node.js", title="Desenvolvedor Pleno", location=location)
+    assert score_job(job, _SP) is not None
+
+
+@pytest.mark.parametrize("location", ["", "Brazil", "Remoto, BR", "SP, BR"])
+def test_job_without_a_city_passes(location):
+    job = make_job("React Node.js", title="Desenvolvedor Pleno", location=location)
+    assert score_job(job, _SP) is not None
+
+
+def test_city_outside_hybrid_cities_passes_with_remote_title():
+    job = make_job(
+        "React Node.js",
+        title="Full Stack Engineer - Remote Work",
+        location="Montenegro, RS, Brazil",
+    )
+    assert score_job(job, _SP) is not None
+
+
+def test_city_outside_hybrid_cities_passes_with_remote_flag():
+    job = make_job("React Node.js", title="Dev Pleno", location="Recife, PE, BR", is_remote=True)
+    assert score_job(job, _SP) is not None
+
+
+def test_city_outside_hybrid_cities_passes_with_explicit_remote_in_description():
+    job = make_job(
+        "React Node.js. Modelo de trabalho: 100% remoto.",
+        title="Dev Pleno",
+        location="Recife, PE, BR",
+    )
+    assert score_job(job, _SP) is not None
+
+
+def test_home_office_once_a_week_is_not_a_remote_signal():
+    job = make_job(
+        "React Node.js. 4 dias presencial, home office 1x por semana.",
+        title="Dev Pleno",
+        location="São Carlos, SP, BR",
+    )
+    assert score_job(job, _SP) is None
+
+
+def test_location_veto_disabled_without_hybrid_cities():
+    job = make_job("React Node.js", title="Desenvolvedor Pleno", location="Manaus, AM, BR")
     assert score_job(job, PROFILE) is not None
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "React Node.js. A vaga é 100% presencial.",
+        "React Node.js. Modelo de trabalho presencial no escritório.",
+        "React Node.js. Regime presencial, de segunda a sexta.",
+        "React Node.js. Presencial integral.",
+    ],
+)
+def test_unambiguous_on_site_phrase_in_description_vetoed(description):
+    job = make_job(description, title="Desenvolvedor Pleno", location="São Paulo, SP, BR")
+    assert score_job(job, _SP) is None
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "React Node.js. Modelo de trabalho presencial flexível, 2x na semana.",
+        "React Node.js. Trabalho presencial com flexibilidade, 2 vezes por semana no escritório.",
+        "React Node.js. Encontros presenciais mensais.",
+        "React Node.js. Não é presencial.",
+    ],
+)
+def test_flexible_or_occasional_on_site_mention_passes(description):
+    job = make_job(description, title="Desenvolvedor Pleno", location="São Paulo, SP, BR")
+    assert score_job(job, _SP) is not None
+
+
+def test_trainee_title_vetoed():
+    job = make_job("React Node.js", title="Desenvolvedor Java Júnior - Trainee")
+    assert score_job(job, PROFILE) is None
+
+
+def test_markdown_on_site_model_with_flexibility_passes():
+    job = make_job(
+        "React Node.js. **Modelo de trabalho:** presencial com flexibilidade, 2 vezes por semana."
+        " Modelo de trabalho presencial flexível.",
+        title="Engenheiro de Software Pleno",
+        location="São Paulo, SP, BR",
+    )
+    assert score_job(job, _SP) is not None
