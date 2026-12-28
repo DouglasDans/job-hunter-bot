@@ -1,3 +1,5 @@
+import pytest
+
 from src.models import Job, Profile
 from src.scorer import score_job, score_jobs
 
@@ -357,3 +359,47 @@ def test_acceptance_venturus_fullstack_dotnet_react_job():
     assert result is not None
     assert result.score >= 7.0
     assert result.seniority_signal == "Pleno"
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Desenvolvedor Fullstack - Pleno/Sênior | Rio de Janeiro",
+        "Desenvolvedor(a) Full Stack Pleno ou Sênior – CLT ou PJ",
+        "Desenvolvedor .NET Júnior a Sênior",
+        "Software Engineer Sr/Pleno",
+    ],
+)
+def test_seniority_range_that_includes_accepted_level_passes(title):
+    job = make_job("React Node.js", title=title)
+    assert score_job(job, PROFILE) is not None
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Estágio em Desenvolvimento",
+        "Estagiário de Software",
+        "Software Engineering Intern",
+        "Gerente de Engenharia de TI",
+        "Engineering Manager",
+        "Coordenador de Desenvolvimento",
+        "Head of Engineering",
+        "Arquiteto de Software",
+        "Software Architect",
+    ],
+)
+def test_off_target_role_vetoed(title):
+    job = make_job("React Node.js", title=title)
+    assert score_job(job, PROFILE) is None
+
+
+def test_off_target_role_vetoed_even_when_profile_accepts_senior():
+    profile = PROFILE.model_copy(update={"seniority": ["Senior", "Pleno"]})
+    job = make_job("React Node.js", title="Arquiteto de Software")
+    assert score_job(job, profile) is None
+
+
+def test_trainee_still_passes_when_profile_accepts_junior():
+    job = make_job("React Node.js", title="Desenvolvedor Java Júnior - Trainee")
+    assert score_job(job, PROFILE) is not None

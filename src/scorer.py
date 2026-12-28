@@ -22,6 +22,19 @@ _REMOTE_SIGNALS = {"remoto", "remota", "remote", "híbrido", "hibrido", "hybrid"
 _SENIOR_VETO_TOKENS = {
     "senior", "sênior", "sr", "iii", "especialista", "staff", "lead", "principal",
 }
+# Roles outside the current target, vetoed whatever the profile's seniority.
+# Architect is a later career goal, not a target now: drop it from here when it is.
+_OFF_TARGET_ROLE_TOKENS = {
+    "estágio", "estagio", "estagiário", "estagiario", "intern", "internship",
+    "gerente", "manager", "coordenador", "coordenadora", "coordinator", "head",
+    "arquiteto", "arquiteta", "architect",
+}
+
+# A title giving a range ("Pleno/Sênior", "Pleno ou Sênior", "Júnior a Sênior")
+# accepts the lower level too, so the senior token in it does not veto.
+_LEVEL = r"(?:pleno|pl|j[uú]nior|jr|s[eê]nior|sr)"
+_SENIORITY_RANGE = re.compile(rf"(?<![\w]){_LEVEL}\s*(?:/|\bou\b|\ba\b|-|\be\b)\s*{_LEVEL}(?![\w])")
+
 _POSITIVE_SENIORITY_TOKENS = {
     "pleno": "Pleno",
     "pl": "Pleno",
@@ -104,11 +117,25 @@ def _modality_veto(job: Job, profile: Profile) -> str | None:
 def _seniority_veto(job: Job, profile: Profile) -> bool:
     if not profile.seniority or "Senior" in profile.seniority:
         return False
-    if _title_tokens(job.title) & _SENIOR_VETO_TOKENS:
+    title_tokens = _title_tokens(job.title)
+    if title_tokens & _SENIOR_VETO_TOKENS and not _is_range_with_accepted_level(job.title):
         return True
     if job.job_level and _is_senior_job_level(job.job_level):
         return True
     return False
+
+
+def _is_range_with_accepted_level(title: str) -> bool:
+    text = title.lower()
+    return any(
+        _title_tokens(m.group(0)) & set(_POSITIVE_SENIORITY_TOKENS)
+        for m in _SENIORITY_RANGE.finditer(text)
+    )
+
+
+def _off_target_role(job: Job) -> str | None:
+    hits = _title_tokens(job.title) & _OFF_TARGET_ROLE_TOKENS
+    return min(hits) if hits else None
 
 
 # LinkedIn levels: Internship, Entry level, Associate, Mid-Senior level, Director,
@@ -133,6 +160,11 @@ def _seniority_signal(job: Job) -> str | None:
 
 
 def score_job(job: Job, profile: Profile) -> ScoredJob | None:
+    role = _off_target_role(job)
+    if role:
+        logger.info("Vetada (cargo fora do alvo: %s): %s @ %s", role, job.title, job.company)
+        return None
+
     if _seniority_veto(job, profile):
         logger.info("Vetada (senioridade): %s @ %s", job.title, job.company)
         return None
