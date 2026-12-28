@@ -9,6 +9,9 @@ from ..models import Job, Profile
 
 logger = logging.getLogger(__name__)
 
+# Hybrid (or missing) is left unknown (None) so the modality veto does not drop it.
+_WORKPLACE_TO_REMOTE = {"Remote": True, "Onsite": False}
+
 _LIST_URL = "https://api.inhire.app/job-posts/public/pages"
 _DETAIL_URL = "https://api.inhire.app/job-posts/public/pages/{job_id}"
 
@@ -46,7 +49,7 @@ def _detail_to_job(detail: dict, url: str, published_at: datetime | None) -> Job
         source="inhire",
         description=_strip_html(detail.get("description")),
         location=detail.get("location") or "",
-        is_remote=detail.get("workplaceType") == "Remote",
+        is_remote=_WORKPLACE_TO_REMOTE.get(detail.get("workplaceType") or ""),
         job_level=None,
         date_posted=published_at.date() if published_at else None,
         salary_min=None,

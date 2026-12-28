@@ -398,7 +398,8 @@ def test_collect_inhire_jobs_maps_all_fields():
     assert job.salary_max is None
 
 
-def test_collect_inhire_jobs_workplace_type_hybrid_maps_to_is_remote_false():
+def test_collect_inhire_jobs_workplace_type_hybrid_maps_to_unknown_modality():
+    # Hybrid stays unknown so the modality veto does not drop it (same as Gupy).
     profile = make_profile()
     detail = make_detail(workplaceType="Hybrid")
     with patch(
@@ -406,10 +407,22 @@ def test_collect_inhire_jobs_workplace_type_hybrid_maps_to_is_remote_false():
         side_effect=_mock_get({"jobsPage": [make_list_item()]}, {"job-1": detail}),
     ):
         jobs = collect_inhire_jobs(profile)
-    assert jobs[0].is_remote is False
+    assert jobs[0].is_remote is None
 
 
-def test_collect_inhire_jobs_unknown_workplace_type_maps_to_is_remote_false():
+def test_collect_inhire_jobs_missing_workplace_type_maps_to_unknown_modality():
+    profile = make_profile()
+    detail = make_detail()
+    del detail["workplaceType"]
+    with patch(
+        "src.collectors.inhire.httpx.get",
+        side_effect=_mock_get({"jobsPage": [make_list_item()]}, {"job-1": detail}),
+    ):
+        jobs = collect_inhire_jobs(profile)
+    assert jobs[0].is_remote is None
+
+
+def test_collect_inhire_jobs_onsite_workplace_type_maps_to_is_remote_false():
     profile = make_profile()
     detail = make_detail(workplaceType="Onsite")
     with patch(
