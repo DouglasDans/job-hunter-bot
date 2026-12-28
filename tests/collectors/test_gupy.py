@@ -223,3 +223,61 @@ def test_collect_gupy_jobs_malformed_published_date_does_not_stop_processing_old
 
     urls = [j.url for j in jobs]
     assert urls == ["https://acme.gupy.io/job/malformed"]
+
+
+def _items(n: int, hours_ago: float, prefix: str) -> list[dict]:
+    published = _iso(datetime.now(UTC) - timedelta(hours=hours_ago))
+    return [
+        make_item(jobUrl=f"https://acme.gupy.io/job/{prefix}-{i}", publishedDate=published)
+        for i in range(n)
+    ]
+
+
+def test_collect_gupy_jobs_older_item_first_does_not_stop_collection():
+    profile = make_profile(hours_old=24)
+    items = _items(1, 48, "old") + _items(1, 1, "recent")
+    with patch("src.collectors.gupy.httpx.get", return_value=make_response(items)):
+        jobs = collect_gupy_jobs(profile)
+    assert [j.url for j in jobs] == ["https://acme.gupy.io/job/recent-0"]
+
+
+def test_collect_gupy_jobs_paginates_until_a_short_page():
+    profile = make_profile(hours_old=24)
+    pages = {0: _items(20, 1, "p1"), 20: _items(3, 1, "p2")}
+
+    def side_effect(url, params, timeout):
+        return make_response(pages.get(params["offset"], []))
+
+    with patch("src.collectors.gupy.httpx.get", side_effect=side_effect) as mock_get:
+        jobs = collect_gupy_jobs(profile)
+    assert len(jobs) == 23
+    assert mock_get.call_count == 2
+
+
+def test_collect_gupy_jobs_stops_paginating_when_whole_page_is_older_than_cutoff():
+    profile = make_profile(hours_old=24)
+    with patch(
+        "src.collectors.gupy.httpx.get", return_value=make_response(_items(20, 48, "old"))
+    ) as mock_get:
+        jobs = collect_gupy_jobs(profile)
+    assert jobs == []
+    assert mock_get.call_count == 1
+
+
+def test_collect_gupy_jobs_invalid_json_skips_keyword_without_aborting(caplog):
+    profile = make_profile(keywords=["java", "spring"])
+
+    def side_effect(url, params, timeout):
+        if params["jobName"] == "java":
+            return httpx.Response(
+                200, text="<html>blocked</html>", request=httpx.Request("GET", url)
+            )
+        return make_response(_items(1, 1, "ok"))
+
+    with (
+        patch("src.collectors.gupy.httpx.get", side_effect=side_effect),
+        caplog.at_level(logging.WARNING),
+    ):
+        jobs = collect_gupy_jobs(profile)
+    assert len(jobs) == 1
+    assert "java" in caplog.text
