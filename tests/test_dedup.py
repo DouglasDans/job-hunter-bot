@@ -114,3 +114,28 @@ def test_filter_missing_company_does_not_match_other_missing_company():
         make_job("https://example.com/2", title="Dev", company=""),
     ]
     assert len(filter_new_jobs(jobs, set())) == 2
+
+
+def _job(company: str, title: str, url: str) -> Job:
+    return Job(title=title, company=company, url=url, source="indeed")
+
+
+def test_filter_dedupes_company_name_that_extends_the_other_within_batch():
+    jobs = [
+        _job("Addvisor", "Desenvolvedor Fullstack", "https://a.com/1"),
+        _job("Addvisor Group", "Desenvolvedor Fullstack", "https://b.com/2"),
+    ]
+    assert len(filter_new_jobs(jobs, set())) == 1
+
+
+def test_filter_dedupes_company_name_that_extends_one_already_in_notion():
+    jobs = [_job("Addvisor Group", "Desenvolvedor Fullstack", "https://b.com/2")]
+    assert filter_new_jobs(jobs, set(), {"addvisor|desenvolvedor fullstack"}) == []
+
+
+def test_filter_keeps_company_sharing_only_a_word_prefix():
+    jobs = [
+        _job("Nava", "Desenvolvedor Fullstack", "https://a.com/1"),
+        _job("Navarro Tech", "Desenvolvedor Fullstack", "https://b.com/2"),
+    ]
+    assert len(filter_new_jobs(jobs, set())) == 2

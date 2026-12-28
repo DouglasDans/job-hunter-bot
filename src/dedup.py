@@ -54,21 +54,33 @@ def fetch_existing_index(client: Client, database_id: str) -> tuple[set[str], se
     return urls, keys
 
 
+def _same_company(a: str, b: str) -> bool:
+    # "addvisor" and "addvisor group" are the same employer seen on two job boards.
+    return a == b or a.startswith(b + " ") or b.startswith(a + " ")
+
+
 def filter_new_jobs(
     jobs: list[Job],
     existing_urls: set[str],
     existing_keys: set[str] | None = None,
 ) -> list[Job]:
     seen_urls = set(existing_urls)
-    seen_keys = set(existing_keys or ())
+    companies_by_title: dict[str, set[str]] = {}
+    for key in existing_keys or ():
+        company, _, title = key.partition("|")
+        companies_by_title.setdefault(title, set()).add(company)
+
     new_jobs: list[Job] = []
     for job in jobs:
         url = normalize_url(job.url)
         key = normalize_company_title(job.company, job.title)
-        if url in seen_urls or (key and key in seen_keys):
+        company, _, title = key.partition("|")
+        if url in seen_urls:
+            continue
+        if key and any(_same_company(company, c) for c in companies_by_title.get(title, ())):
             continue
         seen_urls.add(url)
         if key:
-            seen_keys.add(key)
+            companies_by_title.setdefault(title, set()).add(company)
         new_jobs.append(job)
     return new_jobs
