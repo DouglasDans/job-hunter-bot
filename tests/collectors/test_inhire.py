@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import httpx
+import pytest
 
 from src.collectors.inhire import _strip_html, collect_inhire_jobs
 from src.models import Profile
@@ -481,3 +482,52 @@ def test_collect_inhire_jobs_non_json_detail_skips_job_without_aborting():
     with patch("src.collectors.inhire.httpx.get", side_effect=side_effect):
         jobs = collect_inhire_jobs(profile)
     assert len(jobs) == 1
+
+
+def test_collect_inhire_jobs_skips_detail_call_for_non_dev_titles():
+    profile = make_profile()
+    list_payload = {
+        "jobsPage": [
+            make_list_item(jobId="job-1", displayName="Desenvolvedor Java Pleno"),
+            make_list_item(jobId="job-2", displayName="Analista de Backoffice I"),
+            make_list_item(jobId="job-3", displayName="Executivo de Vendas"),
+        ]
+    }
+    requested: list[str] = []
+    ok = _mock_get(list_payload, {"job-1": make_detail(jobId="job-1")})
+
+    def side_effect(url, headers, timeout):
+        requested.append(url)
+        return ok(url, headers, timeout)
+
+    with patch("src.collectors.inhire.httpx.get", side_effect=side_effect):
+        jobs = collect_inhire_jobs(profile)
+    assert len(jobs) == 1
+    assert not any(u.endswith(("/job-2", "/job-3")) for u in requested)
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Desenvolvedor(a) Full Stack Pleno",
+        "Software Engineer (Mid-Level)",
+        "Engenheiro (a) Fullstack | Pleno/Sênior",
+        "Back End C# / .Net",
+        "Dev. Front-end React Sênior",
+        "Programador .NET",
+        "Profissional Fullstack (.NET/Blazor)",
+    ],
+)
+def test_dev_title_detection_accepts_dev_roles(title):
+    from src.collectors.inhire import _looks_like_dev_role
+
+    assert _looks_like_dev_role(title)
+
+
+@pytest.mark.parametrize(
+    "title", ["Analista de Backoffice I", "Executivo de Vendas", "Analista de Prevenção a Fraude"]
+)
+def test_dev_title_detection_rejects_other_roles(title):
+    from src.collectors.inhire import _looks_like_dev_role
+
+    assert not _looks_like_dev_role(title)

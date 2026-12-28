@@ -12,6 +12,20 @@ logger = logging.getLogger(__name__)
 # Hybrid (or missing) is left unknown (None) so the modality veto does not drop it.
 _WORKPLACE_TO_REMOTE = {"Remote": True, "Onsite": False}
 
+# Tenants publish every role (sales, HR, backoffice). The list call already has the
+# title, so the per-job detail call is spent only on roles that look like software dev.
+_DEV_ROLE = re.compile(
+    r"desenvolv|developer|programador|engenheir[oa]?\s*(?:\(a\)\s*)?(?:de\s+)?software"
+    r"|software engineer|engineer|full[- ]?stack|front[- ]?end|back[- ]?end|\bdev\b"
+    r"|\.net|react|node|angular|\bc#",
+    re.IGNORECASE,
+)
+
+
+def _looks_like_dev_role(title: str) -> bool:
+    return bool(_DEV_ROLE.search(title or ""))
+
+
 _LIST_URL = "https://api.inhire.app/job-posts/public/pages"
 _DETAIL_URL = "https://api.inhire.app/job-posts/public/pages/{job_id}"
 
@@ -78,6 +92,8 @@ def collect_inhire_jobs(profile: Profile) -> list[Job]:
         for item in list_items:
             job_id = item.get("jobId") or ""
             if not job_id or item.get("status") != "published":
+                continue
+            if not _looks_like_dev_role(item.get("displayName", "")):
                 continue
 
             url = f"https://{tenant}.inhire.app/vagas/{job_id}"
