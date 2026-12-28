@@ -32,16 +32,25 @@ def build_system_prompt(profile: Profile) -> str:
     lines += [
         "",
         "Como dar o match_score (decida a nota antes de escrever):",
-        "- 9-10: stack principal do candidato, senioridade aceita, modalidade aceita"
-        " e sinais concretos de crescimento (níveis, mentoria, code review).",
-        "- 7-8: bom encaixe com uma lacuna pequena (uma tecnologia a aprender,"
-        " requisito de anos um pouco acima).",
-        "- 5-6: viável, mas com dúvida real (stack secundária, escopo confuso,"
-        " empresa sem sinais de cultura de engenharia).",
+        "A nota mede o encaixe da vaga com o candidato: stack, senioridade, modalidade"
+        " e o que a vaga pede no dia a dia.",
+        "- 9-10: stack principal, senioridade e modalidade aceitas, sem lacuna relevante,"
+        " e sinais de crescimento encontrados na vaga ou nas informações externas.",
+        "- 7-8: stack principal, senioridade e modalidade aceitas, com no máximo uma lacuna"
+        " pequena (uma tecnologia a aprender, anos de experiência um pouco acima)."
+        " Vaga com bom encaixe e sem informação sobre crescimento fica aqui.",
+        "- 5-6: viável, mas com dúvida real sobre o encaixe técnico (stack secundária,"
+        " escopo confuso, exige mais experiência do que o candidato tem).",
         "- 3-4: encaixe fraco (stack central que o candidato não usa,"
         " exige bem mais experiência, papel de liderança ou de outra área).",
         "- 0-2: incompatível (dealbreaker, presencial ou híbrido fora das cidades aceitas,"
         " estágio, salário declarado abaixo do mínimo do candidato).",
+        "Sinais de crescimento: auxílio educação ou pós, curso pago, bolsa de idiomas"
+        " (inglês), plano de carreira ou níveis definidos, mentoria, code review."
+        " Procure na vaga e nas informações externas (Glassdoor, Indeed, notícias)."
+        " Encontrá-los sobe a nota; não encontrá-los não derruba.",
+        "Avaliações negativas concretas e recorrentes de funcionários (atraso de salário,"
+        " demissões em massa, liderança tóxica) tiram 1 a 2 pontos e viram 🚩.",
         "Falta de informação na vaga (plano de carreira, salário, tamanho do time) não"
         " derruba a nota sozinha: vira pergunta em Perguntas Prováveis ou ponto 🟠.",
         "",
@@ -71,7 +80,8 @@ def build_system_prompt(profile: Profile) -> str:
         "(lacunas específicas na sua stack antes de aplicar)",
         "",
         "## Sinais de Cultura",
-        "(evidências positivas de cultura ou ambiente de trabalho — use ✅ para cada item)",
+        "(evidências positivas de cultura, benefícios e crescimento — use ✅ para cada item"
+        " e diga a fonte: vaga, Glassdoor, Indeed ou notícia)",
         "",
         "## Red Flags",
         "(alertas ou aspectos negativos — use 🚩 para críticos e 🟠 para secundários)",
@@ -107,8 +117,7 @@ def build_user_prompt(scored_job: ScoredJob, company_context: str = "") -> str:
     parts = [
         f"Título: {job.title}\n"
         f"Empresa: {job.company}\n"
-        f"Localização: {job.location or 'não informada'}\n"
-        f"Score técnico (keyword matching): {scored_job.score}/10\n\n"
+        f"Localização: {job.location or 'não informada'}\n\n"
         f"Descrição da vaga:\n{job.description}"
     ]
     if company_context:

@@ -137,7 +137,10 @@ Fase 5: Enriquecimento via LLM (Haiku primary, Ollama fallback)
              perguntas_provaveis, resumo_empresa, analise_empresa,
              fit_cultural, match_score }
          → match_score: 0.0–10.0, uma casa decimal, com régua explícita por faixa no prompt
-           (falta de informação vira pergunta, não desconto)
+           (falta de informação vira pergunta, não desconto). A nota mede encaixe técnico;
+           9–10 exige sinais de crescimento achados na vaga ou na pesquisa (auxílio educação,
+           idiomas, plano de carreira, mentoria). Não achá-los não derruba; reclamação concreta
+           e recorrente de funcionário tira 1–2 pontos. O score de keyword não vai no prompt
          → abaixo de `ai_min_score` a IA escreve só "## Red Flags" (economiza tokens)
          → parser tolera negrito, cerca de código e vírgula decimal; nota fora de 0–10 falha
   ↓
@@ -282,11 +285,11 @@ JobSpy (ex. "mid-senior level") é ruído para exibição. `seniority_signal` é
 do título (Pleno/Junior/None) usada só para preencher "Senioridade" no Notion de forma mais limpa;
 nunca influencia o veto, que já aconteceu antes dela ser calculada.
 
-**match_score ≠ score de keyword** — o score de keyword (0–10) é usado só como filtro interno (threshold). O `match_score` que aparece no Notion é a avaliação da IA sobre compatibilidade real entre candidato e vaga, incorporando perfil, cultura e stack.
+**match_score ≠ score de keyword** — o score de keyword (0–10) é usado só como filtro interno (threshold) e não é enviado à IA, para não ancorar a nota. O `match_score` que aparece no Notion é a avaliação da IA sobre compatibilidade real entre candidato e vaga, incorporando perfil, stack e sinais de crescimento.
 
 **about_me via corpo da página do Notion** — campo de texto livre na página do Perfil (não uma propriedade). Permite atualizar o contexto pessoal sem alterar o schema do DB.
 
-**Pesquisa de empresa best-effort** — `research_company` usa `ddgs` (DuckDuckGo, sem API key). Se falhar (rede, rate limit), retorna `""` silenciosamente e o enriquecimento continua sem contexto externo.
+**Pesquisa de empresa best-effort** — `research_company` usa `ddgs` (DuckDuckGo, sem API key) com 4 buscas rotuladas: Glassdoor avaliações, Glassdoor benefícios, benefícios/educação/carreira e cultura de engenharia (3 resultados cada). Trecho que não cita a primeira palavra significativa do nome da empresa é descartado (evita lixo em nomes genéricos como "Incentivar"), página repetida entra uma vez, e uma busca que falha não derruba as outras. Sem resultado, retorna `""` e o enriquecimento segue sem contexto externo. Limite conhecido: o DuckDuckGo devolve trechos curtos, muitas vezes só a descrição genérica da página do Glassdoor.
 
 **Haiku primary, Ollama fallback em runtime** — se a chamada ao Anthropic falhar, `FallbackClient` tenta o Ollama. A troca é automática e logada. O `ANTHROPIC_MODEL` é separado do `OLLAMA_MODEL` para evitar enviar modelo errado à API errada.
 

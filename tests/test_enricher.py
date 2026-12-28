@@ -255,3 +255,20 @@ def test_parse_markdown_output_accepts_red_flags_only_body():
     result = parse_markdown_output(raw, SCORED_JOB)
     assert result.match_score == 2.0
     assert result.body_markdown.startswith("## Red Flags")
+
+
+def test_build_user_prompt_omits_keyword_score():
+    prompt = build_user_prompt(SCORED_JOB)
+    assert "Score técnico" not in prompt
+    assert "keyword" not in prompt
+
+
+def test_build_system_prompt_growth_signals_raise_score():
+    prompt = build_system_prompt(PROFILE)
+    for signal in ("auxílio educação", "idiomas", "plano de carreira"):
+        assert signal in prompt
+    assert "não encontrá-los não derruba" in prompt
+
+
+def test_build_system_prompt_missing_culture_info_does_not_cap_at_six():
+    assert "sem sinais de cultura" not in build_system_prompt(PROFILE)
