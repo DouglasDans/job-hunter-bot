@@ -9,8 +9,9 @@ _TEXT_BLOCK_TYPES = {
 
 
 def _text(props: dict, key: str) -> str:
+    # Notion may split one text value into several rich_text chunks: join them all.
     items = props.get(key, {}).get("rich_text", [])
-    return items[0]["plain_text"] if items else ""
+    return "".join(item.get("plain_text", "") for item in items)
 
 
 def _split_csv(value: str) -> list[str]:

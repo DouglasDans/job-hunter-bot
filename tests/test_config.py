@@ -170,3 +170,17 @@ def test_ai_min_score_parsed():
 
 def test_ai_min_score_defaults_to_zero_when_missing():
     assert parse_profile(_with({})).ai_min_score == 0
+
+
+def test_text_property_split_in_several_rich_text_chunks_is_joined():
+    page = _with(
+        {
+            "dealbreakers": {
+                "rich_text": [
+                    {"plain_text": "PHP, ASP Cl"},
+                    {"plain_text": "ássico, presencial"},
+                ]
+            }
+        }
+    )
+    assert parse_profile(page).dealbreakers == ["PHP", "ASP Clássico", "presencial"]
