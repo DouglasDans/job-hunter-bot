@@ -444,3 +444,40 @@ def test_collect_inhire_jobs_dedups_same_job_id_within_tenant():
     assert len(jobs) == 1
     # 1 list call + 1 detail call (second occurrence deduped before fetching)
     assert mock_get.call_count == 2
+
+
+def _html(url: str) -> httpx.Response:
+    return httpx.Response(200, text="<html>blocked</html>", request=httpx.Request("GET", url))
+
+
+def test_collect_inhire_jobs_non_json_list_skips_tenant_without_aborting(caplog):
+    profile = make_profile(inhire_tenants=["broken", "venturus"])
+    ok = _mock_get({"jobsPage": [make_list_item()]}, {"job-1": make_detail()})
+
+    def side_effect(url, headers, timeout):
+        if headers["X-Tenant"] == "broken":
+            return _html(url)
+        return ok(url, headers, timeout)
+
+    with (
+        patch("src.collectors.inhire.httpx.get", side_effect=side_effect),
+        caplog.at_level(logging.WARNING),
+    ):
+        jobs = collect_inhire_jobs(profile)
+    assert len(jobs) == 1
+    assert "broken" in caplog.text
+
+
+def test_collect_inhire_jobs_non_json_detail_skips_job_without_aborting():
+    profile = make_profile()
+    list_payload = {"jobsPage": [make_list_item(jobId="job-1"), make_list_item(jobId="job-2")]}
+    ok = _mock_get(list_payload, {"job-2": make_detail(jobId="job-2")})
+
+    def side_effect(url, headers, timeout):
+        if url.endswith("/job-1"):
+            return _html(url)
+        return ok(url, headers, timeout)
+
+    with patch("src.collectors.inhire.httpx.get", side_effect=side_effect):
+        jobs = collect_inhire_jobs(profile)
+    assert len(jobs) == 1

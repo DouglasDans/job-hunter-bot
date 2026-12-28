@@ -69,11 +69,13 @@ def collect_inhire_jobs(profile: Profile) -> list[Job]:
         try:
             list_response = httpx.get(_LIST_URL, headers={"X-Tenant": tenant}, timeout=10)
             list_response.raise_for_status()
-        except (httpx.HTTPError, UnicodeError) as e:
+            list_items = list_response.json().get("jobsPage", [])
+        except (httpx.HTTPError, UnicodeError, ValueError) as e:
+            # ValueError covers a 200 that is not JSON (e.g. a block page).
             logger.warning("InHire list collection failed for tenant %r: %s", tenant, e)
             continue
 
-        for item in list_response.json().get("jobsPage", []):
+        for item in list_items:
             job_id = item.get("jobId") or ""
             if not job_id or item.get("status") != "published":
                 continue
@@ -90,13 +92,13 @@ def collect_inhire_jobs(profile: Profile) -> list[Job]:
                     timeout=10,
                 )
                 detail_response.raise_for_status()
-            except httpx.HTTPError as e:
+                detail = detail_response.json()
+            except (httpx.HTTPError, ValueError) as e:
                 logger.warning(
                     "InHire detail collection failed for %r (tenant %r): %s", job_id, tenant, e
                 )
                 continue
 
-            detail = detail_response.json()
             raw_published_at = detail.get("publishedAt")
             published_at = _parse_published_at(raw_published_at)
             if raw_published_at and published_at is None:
