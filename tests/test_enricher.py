@@ -195,3 +195,29 @@ def test_build_system_prompt_uses_emoji_conventions():
     assert "✅" in prompt
     assert "🚩" in prompt
     assert "🟠" in prompt
+
+
+_BODY = "\n\n## Plano de Ação\nFazer algo."
+
+
+def test_parse_markdown_output_accepts_bold_match_score():
+    result = parse_markdown_output("**match_score:** 8.0" + _BODY, SCORED_JOB)
+    assert result.match_score == 8.0
+    assert result.body_markdown.startswith("## Plano de Ação")
+
+
+def test_parse_markdown_output_accepts_code_fence_around_output():
+    raw = "```markdown\nmatch_score: 7.5" + _BODY + "\n```"
+    result = parse_markdown_output(raw, SCORED_JOB)
+    assert result.match_score == 7.5
+    assert "```" not in result.body_markdown
+
+
+def test_parse_markdown_output_accepts_comma_decimal():
+    result = parse_markdown_output("match_score: 7,5" + _BODY, SCORED_JOB)
+    assert result.match_score == 7.5
+
+
+def test_parse_markdown_output_rejects_out_of_range_score():
+    with pytest.raises(ValueError, match="out of range"):
+        parse_markdown_output("match_score: 75" + _BODY, SCORED_JOB)

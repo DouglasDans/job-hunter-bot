@@ -88,13 +88,23 @@ def build_user_prompt(scored_job: ScoredJob, company_context: str = "") -> str:
     return "".join(parts)
 
 
+def _strip_code_fence(raw: str) -> str:
+    if not raw.startswith("```"):
+        return raw
+    _, _, inner = raw.partition("\n")
+    return inner.removesuffix("```").strip()
+
+
 def parse_markdown_output(raw: str, scored_job: ScoredJob) -> EnrichedJob:
-    raw = raw.strip()
+    raw = _strip_code_fence(raw.strip())
     first_line, _, body = raw.partition("\n")
-    m = re.match(r"match_score:\s*([\d.]+)", first_line.strip())
+    # Tolerate markdown emphasis ("**match_score:** 8") and a comma decimal ("7,5").
+    m = re.match(r"[*_]*match_score[*_]*\s*:\s*[*_]*\s*(\d+(?:[.,]\d+)?)", first_line.strip())
     if not m:
         raise ValueError(f"LLM output missing match_score on first line: {first_line!r}")
-    match_score = float(m.group(1))
+    match_score = float(m.group(1).replace(",", "."))
+    if not 0 <= match_score <= 10:
+        raise ValueError(f"match_score out of range 0-10: {match_score}")
     return EnrichedJob(
         job=scored_job.job,
         score=scored_job.score,
